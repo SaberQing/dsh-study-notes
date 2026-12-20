@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/dsh-study-notes.svg?label=npm&color=blue)](https://www.npmjs.com/package/dsh-study-notes)
 
-> **状态：0.1.0-beta** — 已发布到 npm（[`dsh-study-notes`](https://www.npmjs.com/package/dsh-study-notes)），已在 DSH desktop `0.2.2-rc.3` 上自测；接口依赖 DSH 扩展位，升级 DSH 后可能需要适配。
+> **状态：0.1.0-beta.2** — npm 包为 [`dsh-study-notes`](https://www.npmjs.com/package/dsh-study-notes)，当前源码版本已在 DSH desktop `0.3.0-rc.4` 上自测；接口依赖 DSH 扩展位，升级 DSH 后可能需要适配。
 
 ## 为什么
 
@@ -32,20 +32,20 @@
 
 ## 环境要求
 
-- DSH desktop **`0.2.2-rc.3`**（其他版本未验证）
+- DSH desktop **`0.3.0-rc.4`**（其他版本未验证）
 - 无需额外 Node 依赖；使用 Windows 时获得最强的 API Key 保护（DPAPI）
 
 ## 安装
 
 **方式 A：npm 包（推荐）**
 
-插件已发布到 npm：**`dsh-study-notes`**（作者维护，当前 `latest` 指向 `0.1.0-beta.1`）。在 DSH 插件管理器里按包名安装，或直接对 DSH 说“用 plugin_manager 安装 dsh-study-notes”：
+插件发布在 npm：**`dsh-study-notes`**（当前源码版本 `0.1.0-beta.2`，发布后 `latest` 指向它；`npm view dsh-study-notes dist-tags` 可查看当前标签）。在 DSH 插件管理器里按包名安装，或直接对 DSH 说“用 plugin_manager 安装 dsh-study-notes”：
 
 ```text
 plugin_manager install_bundle  dsh-study-notes
 ```
 
-需要固定版本时写成 `dsh-study-notes@0.1.0-beta.1`。安装后**完全退出 DSH 再启动**（Host 代码只在启动时加载）。
+需要固定版本时写成 `dsh-study-notes@0.1.0-beta.2`。安装后**完全退出 DSH 再启动**（Host 代码只在启动时加载）。
 
 **方式 B：本地目录（开发 / 离线）**
 

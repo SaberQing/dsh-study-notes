@@ -17,9 +17,15 @@ window.__ModuleLoader__.load({
      */
     let MarkdownText = null;
     try {
-      const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
+      const primitives = require('@deepseek-ai/dsh-client-ui-primitives/client');
       if (primitives && primitives.MarkdownText) MarkdownText = primitives.MarkdownText;
     } catch (_) {}
+    if (!MarkdownText) {
+      try {
+        const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
+        if (primitives && primitives.MarkdownText) MarkdownText = primitives.MarkdownText;
+      } catch (_) {}
+    }
 
     /** ui-chat 同款中文 labels：代码块复制/工具条 + 脚注 */
     const MD_LABELS = {
@@ -96,6 +102,11 @@ window.__ModuleLoader__.load({
       const next = id || null;
       if (sessionStore.id === next) return;
       sessionStore.id = next;
+      if (pinState.anchor && pinState.anchor.sessionId !== next) {
+        try {
+          unpinAnchor();
+        } catch (_) {}
+      }
       for (const fn of sessionStore.listeners) {
         try {
           fn(next);
@@ -856,11 +867,33 @@ window.__ModuleLoader__.load({
       return null;
     }
 
+    const composerSeatCache = new WeakMap();
+
+    /**
+     * 缓存每个滚动区的输入区座位元素。它是滚动区的最后一个子节点（前面是整棵对话 DOM），
+     * 每次 querySelector 都会先把整段长对话扫一遍；定位动画期间每帧调用会明显卡顿。
+     */
+    function composerSeatFor(scroller) {
+      let cached = null;
+      try {
+        cached = composerSeatCache.get(scroller) || null;
+      } catch (_) {}
+      if (cached && cached.el && cached.el.isConnected !== false) return cached.el;
+      let el = null;
+      try {
+        el = scroller.querySelector(COMPOSER_SEAT_SELECTOR) || null;
+      } catch (_) {}
+      try {
+        composerSeatCache.set(scroller, { el: el });
+      } catch (_) {}
+      return el;
+    }
+
     function visibleBand(scroller) {
       const rect = scroller.getBoundingClientRect();
       let bottom = rect.bottom;
       try {
-        const composer = scroller.querySelector(COMPOSER_SEAT_SELECTOR);
+        const composer = composerSeatFor(scroller);
         if (composer && typeof composer.getBoundingClientRect === 'function') {
           const composerRect = composer.getBoundingClientRect();
           if (composerRect && Number.isFinite(composerRect.top)) bottom = Math.min(bottom, composerRect.top);
@@ -869,17 +902,20 @@ window.__ModuleLoader__.load({
       return { top: rect.top + 8, bottom: bottom - 8 };
     }
 
-    /** 把 Range 的第一个矩形滚动到可见带（已扣除 sticky composer）的中间 */
-    function scrollRangeIntoBand(scroller, range) {
-      if (!scroller || !range || typeof range.getClientRects !== 'function') return false;
-      let rects = null;
+    /** 取 Range 的第一个矩形（不枚举整段选区所有行）；不可用返回 null。 */
+    function firstRectOfRange(range) {
+      if (!range || typeof range.getClientRects !== 'function') return null;
       try {
-        rects = range.getClientRects();
+        const rects = range.getClientRects();
+        return rects && rects[0] ? rects[0] : null;
       } catch (_) {
-        return false;
+        return null;
       }
-      const first = rects && rects[0];
-      if (!first) return false;
+    }
+
+    /** 把视口坐标里的一个矩形滚动到可见带（已扣除 sticky composer）的中间 */
+    function scrollRectIntoBand(scroller, first) {
+      if (!scroller || !first) return false;
       const band = visibleBand(scroller);
       const target = band.top + (band.bottom - band.top - (first.height || 0)) / 2;
       const delta = first.top - target;
@@ -887,15 +923,310 @@ window.__ModuleLoader__.load({
       return true;
     }
 
+    /** 把 Range 的第一个矩形滚动到可见带（已扣除 sticky composer）的中间 */
+    function scrollRangeIntoBand(scroller, range) {
+      return scrollRectIntoBand(scroller, firstRectOfRange(range));
+    }
+
     function scrollElementIntoBand(scroller, el) {
-      if (!scroller || !el || typeof el.getBoundingClientRect !== 'function') return false;
-      const rect = el.getBoundingClientRect();
-      if (!rect) return false;
-      const band = visibleBand(scroller);
-      const target = band.top + (band.bottom - band.top - (rect.height || 0)) / 2;
-      const delta = rect.top - target;
-      if (Math.abs(delta) > 2) scroller.scrollTop += delta;
-      return true;
+      if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+      let rect = null;
+      try {
+        rect = el.getBoundingClientRect();
+      } catch (_) {
+        return false;
+      }
+      return scrollRectIntoBand(scroller, rect);
+    }
+
+    /**
+     * 定位钉住期间只需要锚点起始处的一条线框。整段选区的 getClientRects() 会枚举行内每一个
+     * 行框，长选区在动画的每一帧都调用代价很高；把 marker 折叠后只取起点处的那个字，
+     * 每帧只产生一个矩形，且与原来「选区第一条行框」的位置一致。
+     */
+    function markerOfRange(range) {
+      if (!range) return null;
+      try {
+        if (typeof range.cloneRange === 'function') {
+          const marker = range.cloneRange();
+          marker.collapse(true);
+          try {
+            const node = marker.startContainer;
+            const len =
+              node && typeof node.data === 'string'
+                ? node.data.length
+                : node && typeof node.textContent === 'string'
+                  ? node.textContent.length
+                  : 0;
+            if (node && node.nodeType === 3 && typeof marker.startOffset === 'number' && marker.startOffset < len) {
+              marker.setEnd(node, marker.startOffset + 1);
+            }
+          } catch (_) {}
+          return marker;
+        }
+      } catch (_) {}
+      return range;
+    }
+
+    // ── 定位钉住：右栏开合/拖拽/窗口缩放使主对话重排时，让被定位的原文保持在可见带中央 ──
+    // 之前只在定位当下滚一次 + 300ms 后再校正一次；右栏开合的 grid 过渡约 300ms 且之后仍可能
+    // 因换行重排产生偏移，手动开合右栏更是完全没有校正。这里用 ResizeObserver 盯住主滚动区宽度，
+    // 宽度每变一帧就重新居中一次，过渡结束后再补几次收尾校正。
+    const PIN_SETTLE_DELAYS = [60, 180, 400];
+    const pinState = {
+      anchor: null,
+      range: null,
+      marker: null,
+      el: null,
+      approximate: false,
+      scroller: null,
+      width: 0,
+      observer: null,
+      frame: null,
+      frameListener: null,
+      windowListener: null,
+      settleTimers: [],
+    };
+
+    function clearPinSettleTimers() {
+      const timers = pinState.settleTimers;
+      if (!timers.length) return;
+      for (const id of timers) {
+        try {
+          window.clearTimeout(id);
+        } catch (_) {}
+      }
+      pinState.settleTimers = [];
+    }
+
+    function unpinAnchor() {
+      const st = pinState;
+      clearPinSettleTimers();
+      if (st.observer) {
+        try {
+          st.observer.disconnect();
+        } catch (_) {}
+        st.observer = null;
+      }
+      if (st.frame && st.frameListener) {
+        try {
+          st.frame.removeEventListener('transitionend', st.frameListener, true);
+          st.frame.removeEventListener('transitioncancel', st.frameListener, true);
+        } catch (_) {}
+      }
+      if (st.windowListener) {
+        try {
+          window.removeEventListener('resize', st.windowListener);
+        } catch (_) {}
+      }
+      st.anchor = null;
+      st.range = null;
+      st.marker = null;
+      st.el = null;
+      st.approximate = false;
+      st.scroller = null;
+      st.width = 0;
+      st.frame = null;
+      st.frameListener = null;
+      st.windowListener = null;
+    }
+
+    /** DSH 的布局框（grid 容器）是右栏列的父元素；找不到时退化为仅靠 ResizeObserver。 */
+    function pinFrameOf(scroller) {
+      try {
+        const cols = document.querySelectorAll('[data-rightbar-col]');
+        for (const col of cols) {
+          const frame = col && col.parentElement ? col.parentElement : null;
+          if (!frame) continue;
+          if (!scroller || typeof frame.contains !== 'function' || frame.contains(scroller)) return frame;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function recenterPin() {
+      const st = pinState;
+      if (!st.anchor) return false;
+      if (!anchors.has(st.anchor.id)) {
+        unpinAnchor();
+        return false;
+      }
+      const known = typeof sessionStore.id === 'string' && sessionStore.id.length > 0 ? sessionStore.id : null;
+      if (known && st.anchor.sessionId !== known) {
+        unpinAnchor();
+        return false;
+      }
+      let scroller = st.scroller;
+      if (!scroller || scroller.isConnected === false) {
+        scroller = null;
+        try {
+          const seat = findSeat(st.anchor);
+          if (seat && seat.closest) scroller = seat.closest(SCROLLER_SELECTOR);
+        } catch (_) {}
+        if (!scroller) scroller = findMainScroll();
+        if (!scroller) return false;
+        st.scroller = scroller;
+        st.width = typeof scroller.clientWidth === 'number' ? scroller.clientWidth : 0;
+      }
+      let ok = false;
+      if (st.range) {
+        try {
+          const markerAlive = st.marker && st.marker.startContainer && st.marker.startContainer.isConnected !== false;
+          const rect = firstRectOfRange(markerAlive ? st.marker : st.range);
+          if (rect) ok = scrollRectIntoBand(scroller, rect);
+        } catch (_) {}
+        if (!ok) {
+          try {
+            const next = resolveAnchor(st.anchor);
+            if (next) {
+              st.range = next;
+              st.marker = markerOfRange(next);
+              const rect = firstRectOfRange(st.marker) || firstRectOfRange(next);
+              if (rect) ok = scrollRectIntoBand(scroller, rect);
+            }
+          } catch (_) {}
+        }
+      }
+      if (!ok && st.el) {
+        try {
+          if (st.el.isConnected !== false && isElementVisible(st.el)) ok = scrollElementIntoBand(scroller, st.el);
+        } catch (_) {}
+      }
+      if (!ok) {
+        try {
+          const seat = findSeat(st.anchor);
+          const fallback = seat ? locateFallbackTarget(st.anchor, seat) : null;
+          if (fallback && fallback.el && isElementVisible(fallback.el)) {
+            st.el = fallback.el;
+            st.approximate = !!fallback.approximate;
+            ok = scrollElementIntoBand(scroller, fallback.el);
+          }
+        } catch (_) {}
+      }
+      return ok;
+    }
+
+    /** 宽度稳定后补几次收尾校正（字体/图片/折叠动画晚到的情况）。 */
+    function schedulePinSettle() {
+      if (!pinState.anchor) return;
+      clearPinSettleTimers();
+      for (const delay of PIN_SETTLE_DELAYS) {
+        const id = window.setTimeout(() => {
+          pinState.settleTimers = pinState.settleTimers.filter((x) => x !== id);
+          if (pinState.anchor) recenterPin();
+        }, delay);
+        pinState.settleTimers.push(id);
+      }
+    }
+
+    function onPinLayoutChange() {
+      if (!pinState.anchor) return;
+      const scroller = pinState.scroller;
+      if (!scroller) return;
+      const w = typeof scroller.clientWidth === 'number' ? scroller.clientWidth : 0;
+      if (Math.abs(w - pinState.width) < 0.5) return;
+      pinState.width = w;
+      recenterPin();
+      schedulePinSettle();
+    }
+
+    function pinAnchor(anchor, options) {
+      if (!anchor || !anchor.id) return;
+      const known = typeof sessionStore.id === 'string' && sessionStore.id.length > 0 ? sessionStore.id : null;
+      if (known && anchor.sessionId !== known) return;
+      unpinAnchor();
+      const opts = options || {};
+      let seat = null;
+      try {
+        seat = findSeat(anchor);
+      } catch (_) {}
+      let scroller = null;
+      try {
+        if (seat && seat.closest) scroller = seat.closest(SCROLLER_SELECTOR);
+      } catch (_) {}
+      if (!scroller) scroller = findMainScroll();
+      if (!scroller) return;
+      const st = pinState;
+      st.anchor = anchor;
+      st.range = opts.range || null;
+      st.marker = markerOfRange(st.range);
+      st.el = opts.el || null;
+      st.approximate = !!opts.approximate;
+      st.scroller = scroller;
+      st.width = typeof scroller.clientWidth === 'number' ? scroller.clientWidth : 0;
+      try {
+        const RO =
+          typeof window !== 'undefined' && typeof window.ResizeObserver === 'function'
+            ? window.ResizeObserver
+            : typeof ResizeObserver === 'function'
+              ? ResizeObserver
+              : null;
+        if (RO) {
+          st.observer = new RO(() => {
+            try {
+              onPinLayoutChange();
+            } catch (_) {}
+          });
+          st.observer.observe(scroller);
+        }
+      } catch (_) {
+        st.observer = null;
+      }
+      const frame = pinFrameOf(scroller);
+      if (frame && typeof frame.addEventListener === 'function') {
+        st.frame = frame;
+        st.frameListener = (event) => {
+          if (!pinState.anchor) return;
+          if (event && event.target !== frame) return;
+          recenterPin();
+          schedulePinSettle();
+        };
+        try {
+          frame.addEventListener('transitionend', st.frameListener, true);
+          frame.addEventListener('transitioncancel', st.frameListener, true);
+        } catch (_) {}
+      }
+      st.windowListener = () => {
+        if (!pinState.anchor) return;
+        recenterPin();
+        schedulePinSettle();
+      };
+      try {
+        window.addEventListener('resize', st.windowListener);
+      } catch (_) {}
+      recenterPin();
+      schedulePinSettle();
+    }
+
+    function pinAnchorById(id) {
+      const anchor = anchors.get(id);
+      if (!anchor) return;
+      let range = null;
+      try {
+        range = resolveAnchor(anchor);
+      } catch (_) {
+        range = null;
+      }
+      if (!range && anchor.range && anchor.range.startContainer && anchor.range.startContainer.isConnected !== false) {
+        range = anchor.range;
+      }
+      if (range) {
+        let rects = null;
+        try {
+          rects = range.getClientRects();
+        } catch (_) {}
+        if (rects && rects.length) {
+          pinAnchor(anchor, { range, el: null, approximate: false });
+          return;
+        }
+      }
+      const seat = findSeat(anchor);
+      const fallback = seat ? locateFallbackTarget(anchor, seat) : null;
+      if (fallback && fallback.el) {
+        pinAnchor(anchor, { range: null, el: fallback.el, approximate: !!fallback.approximate });
+      } else {
+        pinAnchor(anchor, { range: range || null, el: null, approximate: false });
+      }
     }
 
     let flashSerial = 0;
@@ -1646,7 +1977,16 @@ window.__ModuleLoader__.load({
         const mo = new MutationObserver(() => scheduleReconcile());
         mo.observe(document.body, { childList: true, subtree: true });
         const onVis = () => scheduleReconcile();
-        const onScroll = () => scheduleReconcile();
+        const onScroll = () => {
+          // 滚动本身不会让已连接的 Range 失效；只有存在丢失/断开的锚点时才有必要重算，
+          // 否则每滚一下都会重建整组 CSS Highlight（右栏开合时每帧滚动会放大开销）。
+          for (const a of anchors.values()) {
+            if (!a.range || !a.range.startContainer || !a.range.startContainer.isConnected) {
+              scheduleReconcile();
+              return;
+            }
+          }
+        };
         document.addEventListener('visibilitychange', onVis);
         window.addEventListener('focus', onVis);
         document.addEventListener('scroll', onScroll, true);
@@ -1704,14 +2044,20 @@ window.__ModuleLoader__.load({
             setMenu(null);
           }
           if (e.target.closest && e.target.closest('[data-dsh-sn-menu]')) return;
+          const targetEl =
+            e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement ? e.target.parentElement : null;
+          const inMain = !!(targetEl && targetEl.closest && targetEl.closest(SCROLLER_SELECTOR));
           const r = caretAt(e.clientX, e.clientY);
-          if (!r) return;
-          for (const a of anchors.values()) {
-            if (a.range && a.range.isPointInRange(r.startContainer, r.startOffset)) {
-              showNote(a.id);
-              return;
+          if (r) {
+            for (const a of anchors.values()) {
+              if (a.range && a.range.isPointInRange(r.startContainer, r.startOffset)) {
+                showNote(a.id);
+                pinAnchorById(a.id);
+                return;
+              }
             }
           }
+          if (inMain) unpinAnchor();
         }
 
         function onKey(e) {
@@ -1727,6 +2073,45 @@ window.__ModuleLoader__.load({
           document.removeEventListener('contextmenu', onCtx, true);
           document.removeEventListener('pointerdown', onDown, true);
           document.removeEventListener('keydown', onKey, true);
+        };
+      }, []);
+
+      // 用户主动操作主对话（滚轮/触摸/键盘/在输入框打字）即取消定位钉住，避免自动居中抢滚动。
+      React.useEffect(() => {
+        function targetOf(e) {
+          const t = e && e.target;
+          if (!t) return null;
+          return t.nodeType === 1 ? t : t.parentElement || null;
+        }
+        function inMainConversation(el) {
+          return !!(el && el.closest && el.closest(SCROLLER_SELECTOR));
+        }
+        function onWheelOrTouch(e) {
+          if (!pinState.anchor) return;
+          if (inMainConversation(targetOf(e))) unpinAnchor();
+        }
+        function onKeyDown(e) {
+          if (!pinState.anchor) return;
+          const el = targetOf(e);
+          if (el && el.closest && el.closest('[data-rightbar-col]')) return;
+          if (inMainConversation(el)) {
+            unpinAnchor();
+            return;
+          }
+          if (editable(e.target)) return;
+          const key = e.key;
+          const scrollKey =
+            key === 'ArrowUp' || key === 'ArrowDown' || key === 'PageUp' || key === 'PageDown' || key === 'Home' || key === 'End' || key === ' ';
+          if (scrollKey) unpinAnchor();
+        }
+        document.addEventListener('wheel', onWheelOrTouch, { passive: true, capture: true });
+        document.addEventListener('touchstart', onWheelOrTouch, { passive: true, capture: true });
+        document.addEventListener('keydown', onKeyDown, true);
+        return () => {
+          document.removeEventListener('wheel', onWheelOrTouch, true);
+          document.removeEventListener('touchstart', onWheelOrTouch, true);
+          document.removeEventListener('keydown', onKeyDown, true);
+          unpinAnchor();
         };
       }, []);
 
@@ -1748,6 +2133,7 @@ window.__ModuleLoader__.load({
         for (const a of anchors.values()) {
           if (a.seatKey === keys.seatKey && a.exact === exact) {
             showNote(a.id);
+            pinAnchorById(a.id);
             return;
           }
         }
@@ -1772,6 +2158,7 @@ window.__ModuleLoader__.load({
         save();
         applyHighlights();
         showNote(id);
+        pinAnchorById(id);
       };
 
       const copySel = () => {
@@ -2545,6 +2932,7 @@ window.__ModuleLoader__.load({
         }
         if (busy || locateInFlightRef.current) return;
         locateInFlightRef.current = true;
+        unpinAnchor();
         const startedAt = Date.now();
         const deadline = startedAt + LOCATE_MAX_MS;
         const handleMissingText = async () => {
@@ -2601,6 +2989,7 @@ window.__ModuleLoader__.load({
             rangeRects = null;
           }
           if (rangeRects && rangeRects.length) {
+            pinAnchor(anchor, { range, el: null, approximate: false });
             scrollRangeIntoBand(scroller, range);
             afterFrame(() => scrollRangeIntoBand(scroller, range));
             try {
@@ -2615,6 +3004,7 @@ window.__ModuleLoader__.load({
           }
           const fallback = locateFallbackTarget(anchor, seat);
           if (fallback && fallback.el && isElementVisible(fallback.el)) {
+            pinAnchor(anchor, { range: null, el: fallback.el, approximate: !!fallback.approximate });
             scrollElementIntoBand(scroller, fallback.el);
             afterFrame(() => scrollElementIntoBand(scroller, fallback.el));
             try {
@@ -2639,6 +3029,7 @@ window.__ModuleLoader__.load({
         setConfirmId(null);
         if (!id) return;
         anchors.delete(id);
+        if (pinState.anchor && pinState.anchor.id === id) unpinAnchor();
         save();
         applyHighlights();
         setTabUi({ view: 'list', activeId: null });
@@ -2649,6 +3040,7 @@ window.__ModuleLoader__.load({
         setConfirmBatch(false);
         if (!ids.length) return;
         for (const id of ids) anchors.delete(id);
+        if (pinState.anchor && ids.indexOf(pinState.anchor.id) !== -1) unpinAnchor();
         save();
         applyHighlights();
         setSelected(new Set());

@@ -2,18 +2,18 @@
 
 ## 环境要求
 
-- DSH desktop **`0.2.2-rc.3`**（其他版本未验证；npm 包用 `engines.dsh` 拦截不兼容版本，本地目录安装不做拦截）
+- DSH desktop **`0.3.0-rc.4`**（其他版本未验证；npm 包用 `engines.dsh` 拦截不兼容版本，本地目录安装不做拦截）
 - 无需额外 Node 依赖；插件没有第三方依赖
 
 ## 安装方式一：npm 包（推荐）
 
-插件已发布到 npm：**`dsh-study-notes`**（当前 `latest` 指向 `0.1.0-beta.1`）。在 DSH 的插件管理器里按包名安装，或直接对 DSH 说“用 plugin_manager 安装 dsh-study-notes”：
+插件发布在 npm：**`dsh-study-notes`**（当前源码版本 `0.1.0-beta.2`，发布后 `latest` 指向它；`npm view dsh-study-notes dist-tags` 可查看当前标签）。在 DSH 的插件管理器里按包名安装，或直接对 DSH 说“用 plugin_manager 安装 dsh-study-notes”：
 
 ```text
 plugin_manager install_bundle  dsh-study-notes
 ```
 
-需要固定版本时写成 `dsh-study-notes@0.1.0-beta.1`（`npm view dsh-study-notes dist-tags` 可查看当前标签）。
+需要固定版本时写成 `dsh-study-notes@0.1.0-beta.2`（`npm view dsh-study-notes dist-tags` 可查看当前标签）。
 
 ## 安装方式二：本地目录（开发 / 离线）
 
@@ -74,7 +74,7 @@ plugin_manager install_bundle  <本目录绝对路径>
 先点标签条「+」打开开始页，再进入；若设置页也没有分区，说明插件未加载，检查 profile 的 `bundles` 并完全重启。
 
 **npm 安装失败，提示版本不满足？**
-插件要求 DSH `>=0.2.2-rc.3 <0.3.0`；请升级 DSH，或改用本地目录方式并接受未验证的风险。
+插件要求 DSH `>=0.2.2-rc.3 <0.4.0-0`；请升级 DSH，或改用本地目录方式并接受未验证的风险。
 
 **保存 Key 后只显示前 7 位与后 4 位，怎么看完整 Key？**
 这是设计如此：完整 Key 不返回浏览器，不能查看/修改；如需更换请删除后重新输入。

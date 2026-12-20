@@ -81,7 +81,7 @@ async function main() {
   // manager can refuse an incompatible DSH instead of failing at activation.
   // The development package intentionally omits it: a linked checkout must keep
   // working even when the author's DSH is a little ahead of the published range.
-  manifest.engines = { dsh: '>=0.2.2-rc.3 <0.3.0' };
+  manifest.engines = { dsh: '>=0.2.2-rc.3 <0.4.0-0' };
   manifest.publishConfig = { access: 'public', registry: 'https://registry.npmjs.org/' };
   await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 

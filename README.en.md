@@ -7,7 +7,7 @@ English | [中文](README.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![npm](https://img.shields.io/npm/v/dsh-study-notes.svg?label=npm&color=blue)](https://www.npmjs.com/package/dsh-study-notes)
 
-> **Status: 0.1.0-beta** — published on npm as [`dsh-study-notes`](https://www.npmjs.com/package/dsh-study-notes); self-tested on DSH desktop `0.2.2-rc.3`; built on DSH extension points, so a DSH upgrade may require updates.
+> **Status: 0.1.0-beta.2** — npm package [`dsh-study-notes`](https://www.npmjs.com/package/dsh-study-notes); this source tree is self-tested on DSH desktop `0.3.0-rc.4`; built on DSH extension points, so a DSH upgrade may require updates.
 
 ## Why
 
@@ -32,20 +32,20 @@ dsh-study-notes separates these questions: select text → right-click "问这�
 
 ## Requirements
 
-- DSH desktop **`0.2.2-rc.3`** (other versions untested)
+- DSH desktop **`0.3.0-rc.4`** (other versions untested)
 - No extra Node dependencies; strongest API-key protection on Windows (DPAPI)
 
 ## Install
 
 **Option A — npm package (recommended)**
 
-Published on npm as **`dsh-study-notes`** (the author-maintained `latest` tag currently points to `0.1.0-beta.1`). Install it from the DSH plugin manager by package name, or ask DSH to run:
+Published on npm as **`dsh-study-notes`** (this source tree is version `0.1.0-beta.2`; once published, `latest` points to it — run `npm view dsh-study-notes dist-tags` to see the current tags). Install it from the DSH plugin manager by package name, or ask DSH to run:
 
 ```text
 plugin_manager install_bundle  dsh-study-notes
 ```
 
-Pin an exact version with `dsh-study-notes@0.1.0-beta.1`. Then **fully quit and restart DSH** (Host code loads only at startup).
+Pin an exact version with `dsh-study-notes@0.1.0-beta.2`. Then **fully quit and restart DSH** (Host code loads only at startup).
 
 **Option B — local directory (development / offline)**
 

@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-study-notes",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "private": true,
   "description": "DSH plugin: select text to ask in an isolated right-sidebar branch that never enters the main conversation context, with persistent highlights, notes index, locate-to-conversation, optional memory, reinjection, Markdown/KaTeX and Markdown/Word export.",
   "license": "MIT",

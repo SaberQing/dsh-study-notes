@@ -1002,7 +1002,7 @@ async function handleInject(host, req, res) {
     id: freshUuid(),
     role: 'user',
     content: [{ type: 'text', text }],
-    source: { kind: 'dsh-study-notes', form: 'notice' },
+    source: { kind: 'dsh-study-notes', form: 'notice', summary: '学习笔记：分支要点已回注' },
   };
 
   let mode = 'inject';
